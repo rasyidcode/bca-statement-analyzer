@@ -1,3 +1,7 @@
 /bca
 *.pdf
 *.o
+/tests/test_parser
+
+/wasm/module.mjs
+/wasm/module.wasm

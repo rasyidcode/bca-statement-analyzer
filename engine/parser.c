@@ -91,6 +91,40 @@ static int set_field(char *dest, size_t capacity, const char *value) {
     return 1;
 }
 
+static const char *read_period(const char *value, Statement *out) {
+    static const char *months[] = {
+        "JANUARI", "FEBRUARI", "MARET", "APRIL", "MEI", "JUNI",
+        "JULI", "AGUSTUS", "SEPTEMBER", "OKTOBER", "NOVEMBER", "DESEMBER"
+    };
+    const char *p = strchr(value, ' ');
+    if (!p || strlen(p+1) != 4) return "expected PERIODE month and year";
+    size_t len = (size_t)(p-value);
+    int month = 0;
+    for (int i = 0; i < 12; ++i) {
+        if (strlen(months[i]) != len) continue;
+        size_t j = 0;
+        for (; j < len; ++j) {
+            char c = value[j];
+            if (c >= 'a' && c <= 'z') c -= 'a'-'A';
+            if (c != months[i][j]) break;
+        }
+        if (j == len) { month = i+1; break; }
+    }
+    if (!month) return "unknown PERIODE month";
+    int year = 0;
+    for (++p; *p; ++p) {
+        if (!digit(*p)) return "invalid PERIODE year";
+        year = year*10 + (*p-'0');
+    }
+    if (year < 1000) return "invalid PERIODE year";
+    if (out->year && year != out->year) return "year conflicts with PERIODE";
+    if (out->period_month && month != out->period_month) return "conflicting PERIODE months";
+    if (!*out->period) strcpy(out->period,value); // Known month plus four digits.
+    out->year = year;
+    out->period_month = month;
+    return NULL;
+}
+
 static const char *read_header(char *s, Statement *out) {
     // Flatten PDF column spacing only in the header.
     char *write = s;
@@ -120,8 +154,8 @@ static const char *read_header(char *s, Statement *out) {
         strcpy(out->currency,"IDR");
     } else if ((label = strstr(s,"PERIODE"))) {
         char *colon = strchr(label, ':');
-        if (!colon || !set_field(out->period,sizeof out->period,trim(colon+1)))
-            return "invalid or conflicting period";
+        if (!colon) return "missing PERIODE separator";
+        return read_period(trim(colon+1),out);
     } else if (!strncmp(s,"REKENING ",9)) {
         if (!set_field(out->account_type,sizeof out->account_type,s+9))
             return "invalid or conflicting account type";
@@ -135,7 +169,9 @@ static const char *read_header(char *s, Statement *out) {
 const char *bca_parse(char *text, int year, Transaction *rows, size_t capacity,
                       Statement *out) {
     *out = (Statement){.rows = rows};
-    if (year < 1000 || year > 9999) return "invalid year";
+    if (year && (year < 1000 || year > 9999)) return "invalid year";
+    out->year = year;
+    int opening_month = 0;
     int started = 0, footer = 0, page_header = 0;
     while (text) {
         ++out->line;
@@ -149,8 +185,14 @@ const char *bca_parse(char *text, int year, Transaction *rows, size_t capacity,
             continue;
         }
         if (!started || page_header) {
+            int prior_month = out->period_month;
             const char *error = read_header(s,out);
             if (error) return error;
+            if (started && !prior_month && out->period_month) {
+                if (opening_month != out->period_month) return "opening date outside statement period";
+                for (size_t i = 0; i < out->count; ++i)
+                    if (rows[i].month != out->period_month) return "date outside statement period";
+            }
         }
         if (page_header) continue;
         if (!strncmp(s,"Bersambung",10) || !strncmp(s,"BERSAMBUNG",10)) {
@@ -189,13 +231,17 @@ const char *bca_parse(char *text, int year, Transaction *rows, size_t capacity,
             continue;
         }
         int day = 10*(s[0]-'0') + s[1]-'0', month = 10*(s[3]-'0') + s[4]-'0';
-        if (!valid_date(day,month,year)) return "invalid date";
+        if (!out->year) return "missing PERIODE before opening balance; supply YEAR";
+        if (!valid_date(day,month,out->year)) return "invalid date";
+        if (out->period_month && month != out->period_month)
+            return "date outside statement period";
         s = trim(s+5);
         if (!started) {
             if (!money(last(s),&out->opening)) return "invalid opening balance";
             remove_last(s);
             if (strcmp(s,"SALDO AWAL")) return "expected SALDO AWAL";
             out->closing = out->opening;
+            opening_month = month;
             started = 1;
             continue;
         }
@@ -229,5 +275,8 @@ const char *bca_parse(char *text, int year, Transaction *rows, size_t capacity,
         ++out->count;
         out->debit_count += t->debit;
     }
-    return footer == 15 ? NULL : "missing statement or incomplete summary";
+    if (footer != 15) return "missing statement or incomplete summary";
+    for (size_t i = 0; i < out->count; ++i)
+        rows[i].category = bca_category(rows[i].description, rows[i].debit);
+    return NULL;
 }
