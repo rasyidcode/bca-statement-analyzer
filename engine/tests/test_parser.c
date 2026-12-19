@@ -73,6 +73,16 @@ static void test_statement(void) {
     assert(!strcmp(rows[1].description, "SETORAN 0123 REFERENCE \"A\""));
     check_cli(sample, 0, expected);
 
+    fixture(input, "", "REFERENCE", "0304/FTSCY/TEST\n500.00\nREFERENCE");
+    assert(!bca_parse(input, 2018, rows, 3, &st));
+    assert(st.count == 3 && st.closing == 138950 && st.credits == 50000);
+    assert(strstr(rows[1].description, "0304/FTSCY/TEST 500.00 REFERENCE"));
+
+    fixture(input, "", "REFERENCE", "TANGGAL : 02/04 500.00\nREFERENCE");
+    assert(!bca_parse(input, 2018, rows, 3, &st));
+    assert(st.count == 3 && st.closing == 138950 && st.credits == 50000);
+    assert(strstr(rows[1].description, "TANGGAL : 02/04 500.00 REFERENCE"));
+
     size_t n = 0;
     for (const char *p = sample; *p; ++p) {
         assert(n+2 < LIMIT);
@@ -156,6 +166,10 @@ static void test_rejections(void) {
         {"100.50", "999999999999999999999999999999.00"},
         {"1,399.50", "1,399.51"}, {"110.50 2", "110.50 1"},
         {"500.00 1\n", "501.00 1\n"}, {"SALDO AKHIR : 1,389.50", ""},
+        {"REFERENCE", "5/04 BAD ROW"}, {"REFERENCE", "0304/04 BAD ROW"},
+        {"REFERENCE", "501.00\nREFERENCE"}, {"REFERENCE", "DB\nREFERENCE"},
+        {"REFERENCE", "TANGGAL : 02/04 501.00\nREFERENCE"},
+        {"REFERENCE", "TANGGAL : 02/04 EXTRA 500.00\nREFERENCE"},
         {"REFERENCE", oversized}, {"REFERENCE", "05/04 BAD ROW"}
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {

@@ -99,3 +99,58 @@ for headerless text. Calls are synchronous and throw on errors. For large
 inputs, initialize and call the module inside a dedicated Web Worker.
 The wrapper clears the input buffer after each call. Parsed data may remain
 in module memory, so terminate the worker when the user clears a session.
+
+## Browser smoke test
+
+From the repository root run `npm ci` once to install the locked local PDF.js
+dependency. Run `make -C engine browser-test`, open the printed
+loopback URL in a browser with module worker support, and select **Run tests**.
+The Node server reads only the synthetic sample, computes the reference JSON
+with the native CLI, and serves a fixed set of files. Restart it after edits.
+Stop it with Ctrl+C. This server is only for development.
+
+Expect nine checks covering native parity, missing year, incorrect balance,
+recovery, cancellation, two-page PDF parity, empty pages, invalid PDF bytes,
+and PDF balance errors. **Clear session** stops any active worker and clears
+the results. Run again to start a fresh worker. The test page accepts synthetic data only.
+
+For browser integration, import `createSession` from `wasm/session.mjs`.
+Keep `worker.mjs` alongside the wrapper and generated files. Each session
+accepts one analysis at a time. Close it when the user clears the statement
+and discard any returned data held by the UI.
+
+```js
+const session = createSession();
+try {
+    const statement = await session.analyze(statementText, year);
+    // Use the same JSON format as the CLI.
+} finally {
+    session.close();
+}
+```
+
+## PDF extraction tests
+
+Run `make -C engine test-layout` for coordinate reconstruction and simulated
+PDF.js page cleanup. The adapter in `pdf/extract.mjs` takes a caller-supplied
+PDF.js module and PDF bytes. It supports horizontal left-to-right text,
+normalizes spacing between columns and rejects rotated or empty pages.
+
+Run `make -C engine test-fixture` with Poppler's pdftotext installed to check
+the synthetic two-page PDF against the expected native JSON. The fixture is
+generated in memory. This independent check does not exercise browser PDF.js.
+
+
+## Browser PDF integration
+
+Call `await analyzePdf(session, file, optionalYear)` from `pdf/browser.mjs`
+with a browser File or Blob and the session above. The test server maps
+`/vendor/pdf.mjs` and `/vendor/pdf.worker.mjs` to the matching files under
+`node_modules/pdfjs-dist/build/`. Preserve this relative layout when bundling
+or configure the frontend to resolve both locally. Never upload the file.
+
+PDF.js extracts text in its own worker. The adapter sorts text spans by
+coordinates, then passes reconstructed lines to the C engine through the
+session worker. Closing the session stops analysis. An in-flight PDF extraction
+finishes its own cleanup independently. The synthetic test covers one layout
+only. Real-world layouts, Chromium and Safari remain unverified.

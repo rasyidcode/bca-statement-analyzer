@@ -9,6 +9,17 @@ const native = JSON.parse(readFileSync(0, "utf8"));
 assert.deepEqual(analyze(sample, 2018), native);
 
 assert.deepEqual(analyze(sample, 2018), native);
+const continued = analyze(sample.replace('REFERENCE', '0304/FTSCY/TEST\n500.00\nREFERENCE'), 2018);
+const expected = structuredClone(native);
+expected.transactions[1].description = 'SETORAN 0123 0304/FTSCY/TEST 500.00 REFERENCE "A"';
+assert.deepEqual(continued, expected);
+assert.throws(() => analyze(sample.replace('REFERENCE', '501.00\nREFERENCE'), 2018),
+    /Line 5: ambiguous continuation amount/);
+const dated = analyze(sample.replace('REFERENCE', 'TANGGAL : 02/04 500.00\nREFERENCE'), 2018);
+expected.transactions[1].description = 'SETORAN 0123 TANGGAL : 02/04 500.00 REFERENCE "A"';
+assert.deepEqual(dated, expected);
+assert.throws(() => analyze(sample.replace('REFERENCE', 'TANGGAL : 02/04 501.00\nREFERENCE'), 2018),
+    /ambiguous continuation amount/);
 const unicode = analyze(header + sample.replace("REFERENCE", "Kafé ☕"));
 assert.equal(unicode.account.holder, "NAMA ÉKA");
 assert.match(unicode.transactions[1].description, /Kafé ☕/);

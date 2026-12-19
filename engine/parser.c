@@ -60,6 +60,34 @@ static int append(Transaction *t, const char *s) {
     return 1;
 }
 
+// A transfer reference can start with four digits followed by a slash
+// and an operation code. Keep rejecting malformed DD/MM rows.
+static int transfer_reference(const char *s) {
+    for (int i = 0; i < 4; ++i)
+        if (!digit(s[i])) return 0;
+    if (s[4] != '/') return 0;
+    const char *code = s + 5;
+    const char *end = code;
+    while (*end >= 'A' && *end <= 'Z') ++end;
+    return end > code && *end == '/' && end[1] && !space(end[1]);
+}
+
+// A transfer may repeat its nominal amount after "TANGGAL : DD/MM".
+// This is a reference date, not the posting date or statement period.
+static int dated_amount(const char *s, const char *amount) {
+    if (strncmp(s, "TANGGAL", 7)) return 0;
+    s += 7;
+    while (space(*s)) ++s;
+    if (*s != ':') return 0;
+    ++s;
+    while (space(*s)) ++s;
+    if (amount - s < 6 || !digit(s[0]) || !digit(s[1]) || s[2] != '/' ||
+        !digit(s[3]) || !digit(s[4])) return 0;
+    s += 5;
+    while (space(*s)) ++s;
+    return s == amount;
+}
+
 static int valid_date(int day, int month, int year) {
     static const int days[] = {0,31,28,31,30,31,30,31,31,30,31,30,31};
     int leap = year%4 == 0 && (year%100 != 0 || year%400 == 0);
@@ -224,10 +252,21 @@ const char *bca_parse(char *text, int year, Transaction *rows, size_t capacity,
         if (strlen(s)<6 || !digit(s[0]) || !digit(s[1]) || s[2]!='/' ||
             !digit(s[3]) || !digit(s[4]) || !space(s[5])) {
             if (!started) continue;
-            int64_t unused;
-            if (!out->count || money(last(s),&unused) || !strcmp(last(s),"DB") ||
-                (digit(*s) && strchr(s,'/')) || !append(&rows[out->count-1],s))
-                return "unrecognized or oversized continuation";
+            if (!out->count) return "continuation before first transaction";
+            Transaction *previous = &rows[out->count-1];
+            char *tail = last(s);
+            int64_t amount;
+            if (money(tail, &amount)) {
+                // An exact echo of the posted amount is description text.
+                // Never infer a new posting or change the reconciled totals.
+                if (amount != previous->amount || (tail != s && !dated_amount(s, tail)))
+                    return "ambiguous continuation amount";
+            }
+            if (!strcmp(tail, "DB") || !strcmp(tail, "CR"))
+                return "detached continuation marker";
+            if (digit(*s) && strchr(s, '/') && !transfer_reference(s))
+                return "ambiguous continuation date";
+            if (!append(previous, s)) return "oversized continuation";
             continue;
         }
         int day = 10*(s[0]-'0') + s[1]-'0', month = 10*(s[3]-'0') + s[4]-'0';

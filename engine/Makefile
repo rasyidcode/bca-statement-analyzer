@@ -29,3 +29,14 @@ wasm/module.mjs wasm/module.wasm &: $(CORE) cli.c parser.h analytics.h
 
 test-wasm: wasm bca
 	./bca 2018 < tests/sample.txt | node tests/test_wasm.mjs
+
+.PHONY: browser-test
+browser-test: wasm bca
+	node tests/browser/server.mjs
+
+.PHONY: test-layout test-fixture
+test-layout:
+	node tests/test_layout.mjs
+
+test-fixture: bca
+	node tests/test_fixture.mjs --generate | pdftotext -layout - - | tr -s " " | ./bca | node tests/test_fixture.mjs

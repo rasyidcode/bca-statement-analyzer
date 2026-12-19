@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BCA · Browser engine test</title>
+<link rel="icon" href="data:,">
+<style>
+body { margin: 10vh auto; padding: 0 1rem; max-width: 42rem; background: #f4f7fb; color: #142d49; font: 1rem/1.6 system-ui }
+main { padding: 2rem; background: white; border: 1px solid #dae3ee; border-radius: 1rem }
+h1 { line-height: 1.2; margin: .5rem 0 }
+small { color: #396187; letter-spacing: .1em; font-weight: bold }
+button { padding: .65rem 1rem; border: 0; border-radius: .5rem; font: inherit; cursor: pointer; background: #eaf1fa; color: inherit }
+#run { background: #1455b3; color: white }
+button:disabled { opacity: .55; cursor: default }
+#status { font-weight: bold }
+[data-state="passed"] { color: #08704b }
+[data-state="failed"] { color: #ad2532 }
+</style>
+<main>
+<small>BCA STATEMENT ANALYZER / ENGINE</small>
+<h1>Browser compatibility test</h1>
+<p>Compare WebAssembly in a dedicated worker with the native C engine using synthetic transactions only.</p>
+<button id="run">Run tests</button>
+<button id="clear" disabled>Clear session</button>
+<p id="status" role="status">Ready</p>
+<ol id="checks"></ol>
+</main>
+<script type="module" src="./smoke.mjs"></script>
+</html>
